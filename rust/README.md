@@ -2,9 +2,42 @@
 
 База для сравнения — Python 0.6.0, коммит `8aca379`. Rust-код собирается отдельно.
 
-```powershell
-cargo +stable-x86_64-pc-windows-gnu test --locked --manifest-path rust/Cargo.toml
-cargo +stable-x86_64-pc-windows-gnu run --locked --manifest-path rust/Cargo.toml -- unwrap-timestamps 65535 0 10
+## Первый запуск из исходников на Windows
+
+Понадобятся 64-битная Windows, Rustup и терминал. Команды ниже рассчитаны на
+Git Bash и выполняются из корня репозитория, где находится папка `rust/`.
+Python и виртуальное окружение для этой сборки не требуются.
+
+1. Если Rustup ещё не установлен, выполни прямо в Git Bash:
+
+   ```bash
+   winget.exe install --id Rustlang.Rustup --exact
+   ```
+
+   Для установки через эту команду нужен Windows Package Manager (`winget.exe`).
+2. Добавь каталог Rustup в PATH текущего окна Git Bash и проверь, что Cargo найден.
+   Если после перезапуска терминала Cargo уже доступен, этот шаг можно пропустить.
+
+```bash
+export PATH="$(cygpath -u "$USERPROFILE")/.cargo/bin:$PATH"
+command -v cargo
+```
+
+3. Один раз скачай GNU-инструментарий на машине с интернетом.
+
+```bash
+rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+```
+
+4. Запусти программу из исходников, проверь тесты и собери оптимизированный EXE.
+   Cargo вызывается напрямую. Команда `source` предназначена для загрузки
+   shell-скриптов в текущую оболочку.
+
+```bash
+cargo +stable-x86_64-pc-windows-gnu run --locked --offline --manifest-path rust/Cargo.toml -- --version
+cargo +stable-x86_64-pc-windows-gnu test --locked --offline --manifest-path rust/Cargo.toml
+cargo +stable-x86_64-pc-windows-gnu build --release --locked --offline --manifest-path rust/Cargo.toml
+./rust/target/release/tg-naladka.exe unwrap-timestamps 65535 0 10
 ```
 
 Текущий EXE выводит версию для проверки запуска. Команда `unwrap-timestamps`
