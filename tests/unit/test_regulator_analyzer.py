@@ -68,6 +68,22 @@ def test_operator_threshold_controls_jump_detection():
     assert len(make_analyzer(aim, real, threshold=10.0).jumps) == 0
 
 
+@pytest.mark.parametrize("amplitude", [0, 20])
+def test_export_regulator_report(tmp_path, amplitude):
+    aim = np.zeros(400)
+    aim[20:200] = amplitude
+    analyzer = make_analyzer(aim, np.roll(aim, 10))
+    assert analyzer.get_analysis_report().count("Изменение задания №") == len(
+        analyzer.jumps
+    )
+    path = tmp_path / "report.pdf"
+    analyzer.save_to_pdf(filename=path, plot_filename="")
+    pdf = path.read_bytes()
+    assert pdf.startswith(b"%PDF-")
+    assert pdf.rstrip().endswith(b"%%EOF")
+    assert pdf.count(b"/Type /Page\n") >= 1 + len(analyzer.jumps)
+
+
 @pytest.mark.unit
 def test_jump_larger_than_maximum_is_counted_but_not_analyzed():
     aim = np.zeros(500)
