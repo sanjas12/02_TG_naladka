@@ -440,15 +440,45 @@ class MainLogic:
         # кнопка Построить графики
         self.ui.button_graph.clicked.connect(self.plot_graph)
 
-        for group_box, dict_signal in zip(
-            (self.ui.gb_selected_signals, self.ui.gb_x_axe),
-            (self.model.dict_selected_signals, dict()),
-        ):
-            group_box.btn_first.clicked.connect(
-                lambda _, gb=group_box, ds=dict_signal: self.add_signal(gb, ds)
+        available = self.ui.gb_signals
+        selected = self.ui.gb_selected_signals
+        time_axis = self.ui.gb_x_axe
+        groups = (available, selected, time_axis)
+        manual_time: Dict[str, int] = {}
+
+        def transfer(source, target, names):
+            if source is time_axis and not time_axis.enable_second_btn:
+                return
+            if target is time_axis and not time_axis.enable_first_btn:
+                return
+            mappings = (
+                self.model.dict_all_signals,
+                self.model.dict_selected_signals,
+                manual_time,
             )
-            group_box.btn_second.clicked.connect(
-                lambda _, gb=group_box, ds=dict_signal: self.remove_signal(gb, ds)
+            origin = mappings[groups.index(source)]
+            destination = mappings[groups.index(target)]
+            for name in names:
+                if name in origin:
+                    destination[name] = origin.pop(name)
+            self._update_qtable(source, origin)
+            self._update_qtable(target, destination)
+            self._update_add_all_actions()
+
+        by_table = {group.qtable_axe: group for group in groups}
+        for group in groups:
+            table = group.qtable_axe
+            table.transferred.connect(
+                lambda source, names, target=group: transfer(
+                    by_table[source], target, names
+                )
+            )
+            table.cellDoubleClicked.connect(
+                lambda row, _, source=group: transfer(
+                    source,
+                    selected if source is available else available,
+                    [source.qtable_axe.item(row, 1).text()],
+                )
             )
         self.ui.action_analysis_sarz_gsm.toggled.connect(
             self.on_regulator_analysis_toggled

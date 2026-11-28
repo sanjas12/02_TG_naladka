@@ -2,8 +2,8 @@ import sys
 import time
 from typing import Callable, Dict, Optional, Union
 
-from PyQt5.QtCore import QEvent, QObject, Qt, QThread, pyqtSignal
-from PyQt5.QtGui import QKeyEvent
+from PyQt5.QtCore import QEvent, QMimeData, QObject, Qt, QThread, pyqtSignal
+from PyQt5.QtGui import QDrag, QKeyEvent
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QAction,
@@ -48,10 +48,41 @@ class WorkerThread(QThread):
         self.finished.emit()
 
 
+class SignalTable(QTableWidget):
+    transferred = pyqtSignal(object, list)
+
+    def startDrag(self, supported_actions) -> None:  # noqa: N802
+        drag = QDrag(self)
+        mime = QMimeData()
+        mime.setData("application/x-tg-signals", b"1")
+        drag.setMimeData(mime)
+        drag.exec_(Qt.CopyAction)
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if isinstance(event.source(), SignalTable) and event.source() is not self:
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event) -> None:  # noqa: N802
+        self.dragEnterEvent(event)
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        source = event.source()
+        if isinstance(source, SignalTable) and source is not self:
+            names = [
+                item.text()
+                for item in source.selectedItems()
+                if item.column() == 1 and not source.isRowHidden(item.row())
+            ]
+            self.transferred.emit(source, names)
+            event.acceptProposedAction()
+
+
 class CreateTable:
     @staticmethod
-    def create_table() -> QTableWidget:
-        table = QTableWidget()
+    def create_table() -> SignalTable:
+        table = SignalTable()
+        table.setDragDropMode(QAbstractItemView.DragDrop)
+        table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         table.setSelectionBehavior(QAbstractItemView.SelectRows)
         table.setColumnCount(2)
         table.setColumnWidth(0, 1)
@@ -368,8 +399,11 @@ class MyGroupBox(QGroupBox):
         if self.filter_input:
             layout.addWidget(self.filter_input)
         layout.addWidget(self.qtable_axe)
-        layout.addWidget(self.btn_first)
-        layout.addWidget(self.btn_second)
+        if enable_filter:
+            layout.addWidget(self.btn_first)
+        else:
+            self.btn_first.hide()
+        self.btn_second.hide()
         self.setLayout(layout)
 
     def _create_button(self, name: str, is_enabled: bool) -> QPushButton:
@@ -386,7 +420,6 @@ class MyGroupBox(QGroupBox):
     @enable_first_btn.setter
     def enable_first_btn(self, value: bool) -> None:
         self._enable_first_btn = value
-        self.btn_first.setVisible(value)
 
     @property
     def enable_second_btn(self) -> bool:
@@ -395,7 +428,6 @@ class MyGroupBox(QGroupBox):
     @enable_second_btn.setter
     def enable_second_btn(self, value: bool) -> None:
         self._enable_second_btn = value
-        self.btn_second.setVisible(value)
 
     def add_func_to_btn(self, btn: QPushButton, func: Callable[[], None]) -> None:
         """Добавляет функцию к кнопке."""
