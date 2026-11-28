@@ -45,19 +45,18 @@ ls rust/Cargo.toml
 ```
 
 Следующие команды запускают программу из исходников, прогоняют тесты,
-собирают оптимизированный EXE и запускают его на примере переполнения счётчика.
+собирают оптимизированный EXE и проверяют его запуск.
 Cargo вызывается напрямую, без `source`.
 
 ```bash
 cargo +stable-x86_64-pc-windows-gnu run --locked --offline --manifest-path rust/Cargo.toml -- --version
 cargo +stable-x86_64-pc-windows-gnu test --locked --offline --manifest-path rust/Cargo.toml
 cargo +stable-x86_64-pc-windows-gnu build --release --locked --offline --manifest-path rust/Cargo.toml
-./rust/target/release/tg-naladka.exe unwrap-timestamps 65535 0 10
+./rust/target/release/tg-naladka.exe --version
 ```
 
-Текущий EXE выводит версию для проверки запуска. Команда `unwrap-timestamps`
-принимает числовые отсчёты и печатает восстановленную шкалу, по одному значению
-на строку. В примере получаются `65535`, `65536` и `65546`.
+Готовый EXE находится в `rust/target/release/`. Последняя команда должна
+вывести `TG-Naladka 0.6.0 (Rust)`.
 Эти команды проверены на машине разработки. Совместимость с Windows 7 требует
 отдельной целевой сборки и проверки запуска.
 
@@ -78,6 +77,11 @@ cargo +stable-x86_64-pc-windows-gnu fetch --locked --manifest-path rust/Cargo.to
 
 К моменту офлайн-сборки на целевой машине должны быть установлены тот же
 инструментарий и заполнен кэш Cargo с зависимостями из `Cargo.lock`.
+
+В Rust-библиотеке также реализовано сопоставление событий двух каналов PLC
+по сообщению, значению и допуску времени. Оно принимает уже разобранные события
+и возвращает пары и расхождения. Загрузка PLC-архивов и окно анализа пока
+остаются в Python-версии.
 
 Условия готовности порта:
 
