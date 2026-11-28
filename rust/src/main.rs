@@ -1,5 +1,6 @@
 use std::{env, process::ExitCode};
 
+use tg_naladka::archive::read_numeric_archive;
 use tg_naladka::unwrap_timestamp_counter;
 
 fn main() -> ExitCode {
@@ -25,6 +26,29 @@ fn main() -> ExitCode {
                 println!("{sample}");
             }
             ExitCode::SUCCESS
+        }
+        Some("inspect-archive") => {
+            let path = match args.next() {
+                Some(path) if args.next().is_none() => path,
+                _ => {
+                    eprintln!("Использование: tg-naladka inspect-archive <путь>");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let started = std::time::Instant::now();
+            match read_numeric_archive(std::path::Path::new(&path)) {
+                Ok(archive) => {
+                    let elapsed = started.elapsed();
+                    println!("rows={}", archive.columns[archive.time_column].len());
+                    println!("columns={}", archive.names.len());
+                    println!("load_ms={:.3}", elapsed.as_secs_f64() * 1000.0);
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("Не удалось открыть архив: {error}");
+                    ExitCode::FAILURE
+                }
+            }
         }
         Some(command) => {
             eprintln!("Неизвестная команда: {command}");

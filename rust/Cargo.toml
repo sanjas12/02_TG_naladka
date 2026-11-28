@@ -3,3 +3,4 @@ name = "tg-naladka"
 version = "0.6.0"
 edition = "2021"
 publish = false
+default-run = "tg-naladka"

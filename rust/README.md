@@ -60,6 +60,35 @@ cargo +stable-x86_64-pc-windows-gnu build --release --locked --offline --manifes
 Эти команды проверены на машине разработки. Совместимость с Windows 7 требует
 отдельной целевой сборки и проверки запуска.
 
+### Графическое окно Windows
+
+Команда сборки выше создаёт также `rust/target/release/tg-naladka-gui.exe`.
+Его можно открыть двойным щелчком. Вставь путь к числовому CSV или LOG и нажми
+«Открыть архив». В нижнем поле появятся колонки, число отсчётов и границы
+временной шкалы. Поддерживаются UTF-8, разделители запятая, точка с запятой
+и табуляция, а также числовая ось `timestamp` или `time`.
+Выбор сигналов и построение графиков ещё предстоит перенести.
+
+Для замера чтения из консоли запусти
+`./rust/target/release/tg-naladka.exe inspect-archive "путь к файлу.csv"`.
+`load_ms` включает открытие файла, его разбор и восстановление временной шкалы.
+Для сравнения с Python измеряй те же операции на одном файле и одной машине.
+
+Для проверки на 64-битной Windows 7 собери отдельный EXE с Rust 1.77.2.
+Первой команде нужен интернет. Остальные команды выполняются из корня репозитория.
+
+```bash
+rustup toolchain install 1.77.2-x86_64-pc-windows-gnu --profile minimal
+legacy_sysroot="$(rustc +1.77.2-x86_64-pc-windows-gnu --print sysroot)"
+legacy_bin="$legacy_sysroot/lib/rustlib/x86_64-pc-windows-gnu/bin/self-contained"
+RUSTFLAGS="-C link-arg=-B$legacy_bin/" cargo +1.77.2-x86_64-pc-windows-gnu build \
+  --release --locked --offline --manifest-path rust/Cargo.toml \
+  --target-dir rust/target/win7 --bin tg-naladka-gui
+```
+
+Файл для проверки находится в `rust/target/win7/release/tg-naladka-gui.exe`.
+Сборка проверена на машине разработки. Запуск на Windows 7 ещё не подтверждён.
+
 `Cargo.toml` описывает проект, а `Cargo.lock` фиксирует версии зависимостей.
 `--locked` проверяет, что Cargo может собрать проект с этим файлом блокировки.
 `--release` включает оптимизации, а `--` в команде `cargo run` отделяет
