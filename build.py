@@ -137,7 +137,9 @@ setup(
         Executable(
             os.path.join(src_root, "main.py"),
             target_name=exe_name,
-            base="Win32GUI",  # раскомментировать чтобы скрыть консоль на Windows
+            base="Win32GUI"
+            if sys.platform == "win32"
+            else None,  # раскомментировать чтобы скрыть консоль на Windows
             icon=icon_path,
         )
     ],
