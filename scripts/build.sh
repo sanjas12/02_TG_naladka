@@ -1,125 +1,130 @@
 #!/usr/bin/env bash
 
-# версия: 0.1
+# Версия: 0.2
 
-# Назначение: собирает standalone-приложение через cx_Freeze и build.py.
+# Сборка через cx_Freeze на Linux и Windows (Git Bash).
+# ВНИМАНИЕ: перед сборкой каталог build/ полностью удаляется.
 # Скрипт вычисляет номер Git-ревизии, временно записывает его в
-# src/_revision.py, полностью пересоздаёт каталог build/ и запускает сборку
-# интерпретатором из .venv. В логе выводятся размеры сборки и самых крупных
-# файлов. По умолчанию зависимости не изменяются и ничего не скачивается.
-# Временный файл ревизии удаляется и после успешной сборки, и при ошибке.
-# ВАЖНО: существующее содержимое build/ удаляется перед началом сборки; скрипт
-# рассчитан на Windows и поддерживает три режима:
-#   bash scripts/build.sh                   — сборка из готовой .venv (офлайн);
-#   bash scripts/build.sh --prepare         — установить dev + build через uv;
-#   bash scripts/build.sh --prepare-offline — установить их только из кэша uv.
+# src/_revision.py и удаляется после успешной сборки
 
-set -e
-set -u
+# bash scripts/build.sh                   — сборка из готовой .venv;
+# bash scripts/build.sh --prepare         — подготовка dev + build через uv;
+# bash scripts/build.sh --prepare-offline — подготовка только из кэша uv.
 
-# Определяем директорию скрипта и корень проекта
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+set -euo pipefail
 
-# Путь к build.py
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+cd -- "$PROJECT_ROOT"
+
 BUILD_FILE="$PROJECT_ROOT/build.py"
+BUILD_DIR="$PROJECT_ROOT/build"
+REVISION_FILE="$PROJECT_ROOT/src/_revision.py"
 
-# Проверка наличия build.py
-if [ ! -f "$BUILD_FILE" ]; then
-    echo "[ERROR] build.py не найден в $PROJECT_ROOT"
+if [[ ! -f "$BUILD_FILE" ]]; then
+    echo "[ERROR] build.py не найден в $PROJECT_ROOT" >&2
     exit 1
 fi
 
-PYTHON_EXE="$PROJECT_ROOT/.venv/Scripts/python.exe"
+if (( $# > 1 )); then
+    echo "Использование: bash scripts/build.sh [--prepare|--prepare-offline]" >&2
+    exit 1
+fi
+
 PREPARE_MODE="${1:-}"
 
 case "$PREPARE_MODE" in
     "")
         ;;
     --prepare|--prepare-offline)
-        if ! command -v uv > /dev/null 2>&1; then
-            echo "[ERROR] Для режима $PREPARE_MODE требуется uv."
+        if ! command -v uv >/dev/null 2>&1; then
+            echo "[ERROR] Для режима $PREPARE_MODE требуется uv." >&2
             exit 1
         fi
+
         export UV_LINK_MODE=copy
         UV_SYNC_ARGS=(sync --frozen --group dev --group build)
-        if [ "$PREPARE_MODE" = "--prepare-offline" ]; then
+
+        if [[ "$PREPARE_MODE" == "--prepare-offline" ]]; then
             UV_SYNC_ARGS+=(--offline)
         fi
-        echo "Preparing dev + build environment ($PREPARE_MODE)..."
+
+        echo "Подготовка dev + build ($PREPARE_MODE)..."
         if ! uv "${UV_SYNC_ARGS[@]}"; then
-            echo "[ERROR] Не удалось подготовить dev + build зависимости."
+            echo "[ERROR] Не удалось подготовить зависимости." >&2
             exit 1
         fi
         ;;
     *)
-        echo "[ERROR] Неизвестный параметр: $PREPARE_MODE"
-        echo "Использование: bash scripts/build.sh [--prepare|--prepare-offline]"
+        echo "[ERROR] Неизвестный параметр: $PREPARE_MODE" >&2
+        echo "Использование: bash scripts/build.sh [--prepare|--prepare-offline]" >&2
         exit 1
         ;;
 esac
 
-if [ ! -f "$PYTHON_EXE" ]; then
-    echo "[ERROR] Не найден $PYTHON_EXE"
-    echo "Подготовь .venv вручную или запусти build.sh с параметром --prepare."
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        PYTHON_EXE="$PROJECT_ROOT/.venv/Scripts/python.exe"
+        ;;
+    *)
+        PYTHON_EXE="$PROJECT_ROOT/.venv/bin/python"
+        ;;
+esac
+
+if [[ ! -x "$PYTHON_EXE" ]]; then
+    echo "[ERROR] Не найден исполняемый Python: $PYTHON_EXE" >&2
+    echo "Подготовь .venv или запусти скрипт с --prepare." >&2
+    echo "Окружение .venv из Windows нужно пересоздать на Linux." >&2
     exit 1
 fi
 
-if ! "$PYTHON_EXE" -c "import cx_Freeze" > /dev/null 2>&1; then
-    echo "[ERROR] В .venv не установлен cx-Freeze."
-    echo "Онлайн:  bash scripts/build.sh --prepare"
-    echo "Офлайн:  установи cx-Freeze 7.2.10 из локальных wheel-файлов"
-    echo "         или используй --prepare-offline, если пакет есть в кэше uv."
+if ! "$PYTHON_EXE" -c "import cx_Freeze" >/dev/null 2>&1; then
+    echo "[ERROR] cx-Freeze отсутствует или не может загрузиться." >&2
+    echo "Онлайн: bash scripts/build.sh --prepare" >&2
+    echo "Из кэша uv: bash scripts/build.sh --prepare-offline" >&2
     exit 1
 fi
 
-# Папка сборки
-BUILD_DIR="$PROJECT_ROOT/build"
+if [[ ! -d "$PROJECT_ROOT/src" ]]; then
+    echo "[ERROR] Каталог src не найден." >&2
+    exit 1
+fi
 
-# ── Запекаем git-ревизию ────────────────────────────────────────────────────
-REVISION_FILE="$PROJECT_ROOT/src/_revision.py"
+# Не перезаписываем существующий файл ревизии.
+if [[ -e "$REVISION_FILE" || -L "$REVISION_FILE" ]]; then
+    echo "[ERROR] Уже существует $REVISION_FILE." >&2
+    echo "Перед сборкой проверь и перемести этот файл." >&2
+    exit 1
+fi
 
 cleanup_revision() {
-    if [ -f "$REVISION_FILE" ]; then
-        rm -f "$REVISION_FILE"
-        echo "Удалён временный файл: $REVISION_FILE"
-    fi
+    rm -f -- "$REVISION_FILE"
 }
 trap cleanup_revision EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-if git rev-list --count HEAD > /dev/null 2>&1; then
-    GIT_COUNT=$(git rev-list --count HEAD)
+if GIT_COUNT="$(git -C "$PROJECT_ROOT" rev-list --count HEAD 2>/dev/null)"; then
     echo "Git revision: rev${GIT_COUNT}"
 else
     GIT_COUNT=0
     echo "Git недоступен, используется rev0"
 fi
 
-cat > "$REVISION_FILE" << EOF
-# Автогенерирован скриптом build.sh во время сборки. Не редактировать вручную.
+cat > "$REVISION_FILE" <<EOF
+# Автогенерирован скриптом build.sh во время сборки.
 __revision__ = "rev${GIT_COUNT}"
 EOF
 
-echo "Записан: $REVISION_FILE"
+echo "Очистка предыдущей сборки..."
+rm -rf -- "$BUILD_DIR"
+mkdir -p -- "$BUILD_DIR"
 
-# Чистим старую сборку
-if [ -d "$BUILD_DIR" ]; then
-    echo "Cleaning previous build..."
-    rm -rf "$BUILD_DIR"
-else
-    echo "No previous build found, skipping clean."
-fi
-
-# Создаём папку для лога заранее (rm -rf её удалил)
-mkdir -p "$BUILD_DIR"
-
-# Запуск сборки
-echo "Building package..."
-cd "$PROJECT_ROOT"
-"$PYTHON_EXE" build.py build -q
+echo "Сборка приложения..."
+"$PYTHON_EXE" "$BUILD_FILE" build -q
 
 cleanup_revision
-trap - EXIT
+trap - EXIT INT TERM
 
-echo "Build completed successfully."
+echo "Сборка завершена."
 find "$BUILD_DIR" -type d -name "TG-Naladka-*" -print

@@ -48,7 +48,7 @@ build-backend = "setuptools.build_meta"
 
 [dependency-groups]
 build = [
-    "cx-freeze==7.2.10 ; sys_platform == 'win32'",
+    "cx-freeze==7.2.10",
 ]
 dev = [
     "commitizen>=3.27.0",
