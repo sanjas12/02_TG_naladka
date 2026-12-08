@@ -205,6 +205,20 @@ class WindowGraph(QMainWindow):
         # Панель с графиками
         graph_panel = QGroupBox("Графики")
         graph_layout = QVBoxLayout()
+        toggle_panel = QPushButton("Скрыть панель настроек")
+        toggle_panel.setCheckable(True)
+
+        def set_panel_hidden(hidden: bool) -> None:
+            control_panel.setVisible(not hidden)
+            toggle_panel.setText(
+                "Показать панель настроек" if hidden else "Скрыть панель настроек"
+            )
+
+        toggle_panel.toggled.connect(set_panel_hidden)
+        graph_header = QHBoxLayout()
+        graph_header.addWidget(toggle_panel)
+        graph_header.addStretch()
+        graph_layout.addLayout(graph_header)
 
         self.figure = plt.figure(figsize=(10, 8))
         self.canvas = FigureCanvas(self.figure)
