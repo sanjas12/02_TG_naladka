@@ -1,6 +1,6 @@
 import sys
 import time
-from typing import Callable, Dict, Optional, Union
+from typing import Callable, Dict, List, Optional, Union
 
 from PyQt5.QtCore import QEvent, QMimeData, QObject, Qt, QThread, pyqtSignal
 from PyQt5.QtGui import QDrag, QKeyEvent
@@ -50,6 +50,18 @@ class WorkerThread(QThread):
 
 class SignalTable(QTableWidget):
     transferred = pyqtSignal(object, list)
+    archives_dropped = pyqtSignal(list)
+    accept_archives = False
+
+    def _archive_paths(self, event) -> List[str]:
+        if not self.accept_archives:
+            return []
+        return [
+            url.toLocalFile()
+            for url in event.mimeData().urls()
+            if url.isLocalFile()
+            and url.toLocalFile().lower().endswith((".csv", ".gz", ".txt", ".log"))
+        ]
 
     def startDrag(self, supported_actions) -> None:  # noqa: N802
         drag = QDrag(self)
@@ -59,13 +71,20 @@ class SignalTable(QTableWidget):
         drag.exec_(Qt.CopyAction)
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
-        if isinstance(event.source(), SignalTable) and event.source() is not self:
+        if self._archive_paths(event) or (
+            isinstance(event.source(), SignalTable) and event.source() is not self
+        ):
             event.acceptProposedAction()
 
     def dragMoveEvent(self, event) -> None:  # noqa: N802
         self.dragEnterEvent(event)
 
     def dropEvent(self, event) -> None:  # noqa: N802
+        paths = self._archive_paths(event)
+        if paths:
+            self.archives_dropped.emit(paths)
+            event.acceptProposedAction()
+            return
         source = event.source()
         if isinstance(source, SignalTable) and source is not self:
             names = [
@@ -124,7 +143,8 @@ class MainWindowUI(QMainWindow):
             enable_filter=True,
         )
         self.gb_selected_signals = MyGroupBox(title=AxeName.SELECTED_SIGNALS.value)
-        self.gb_x_axe = MyGroupBox(
+        self.gb_signals.qtable_axe.accept_archives = True
+        self.gb_x_axe: MyGroupBox = MyGroupBox(
             title=AxeName.TIME_AXE.value,
             enable_first_btn=False,
             enable_second_btn=False,

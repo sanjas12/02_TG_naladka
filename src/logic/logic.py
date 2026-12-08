@@ -435,7 +435,12 @@ class MainLogic:
         """Настраивает соединения сигналов и слотов"""
 
         # кнопка Open files
-        self.ui.gb_signals.btn_first.clicked.connect(self.load_and_prepare_data)
+        self.ui.gb_signals.btn_first.clicked.connect(
+            lambda: self.load_and_prepare_data()
+        )
+        self.ui.gb_signals.qtable_axe.archives_dropped.connect(
+            self.load_and_prepare_data
+        )
 
         # кнопка Построить графики
         self.ui.button_graph.clicked.connect(self.plot_graph)
@@ -529,12 +534,15 @@ class MainLogic:
                         signal_name,
                     )
 
-    def load_and_prepare_data(self) -> None:
+    def load_and_prepare_data(self, filenames: Optional[List[str]] = None) -> None:
         """Основной метод загрузки и подготовки данных"""
         try:
             self._clear_state()
 
-            if not self.file_handler.open_files(self.ui):
+            if filenames:
+                self.model.filenames = filenames
+                self.model.first_filename = filenames[0]
+            elif not self.file_handler.open_files(self.ui):
                 return
 
             if not self.file_handler.analyze_file(self.model.first_filename or ""):
