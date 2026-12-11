@@ -1,12 +1,11 @@
 #!/bin/bash
 
-# версия: 0.3
+# версия: 0.4
 
 # Назначение: пересоздаёт окружение разработки в Windows (Git Bash) и Linux (Bash).
 # Запуск из любой папки: bash /путь/к/проекту/scripts/recreate_env.sh.
-# Выбирает доступный Python 3: PYTHON_BIN, затем python3, python или python.exe,
-# без ограничения младшей версии. Совместимость кода и зависимостей определяется
-# отдельно конфигурацией проекта. PYTHON_BIN позволяет задать свой интерпретатор.
+# Выбирает Python по project.requires-python в pyproject.toml.
+# Запасной источник версии — .python-version. PYTHON_BIN задаёт явный путь.
 # Проверяет доступ к PyPI и наличие файлов зависимостей до удаления старой .venv.
 # Затем создаёт .venv через uv либо выбранный Python и устанавливает зависимости:
 # uv использует pyproject.toml с группами dev/build, fallback на pip — requirements.txt.
@@ -98,22 +97,110 @@ activate_venv() {
     fi
 }
 
-# Быбор python в зависимости от OS
-select_python() {
-    local candidate
-    for candidate in "${PYTHON_BIN:-}" python3 python python.exe; do
-        [ -n "$candidate" ] || continue
-        if command -v "$candidate" >/dev/null 2>&1 &&
-            "$candidate" -c 'import sys; sys.exit(sys.version_info.major != 3)' >/dev/null 2>&1; then
-            # Use the base interpreter: the current .venv may be removed below.
-            PYTHON_BIN=$("$candidate" -c 'import sys; print(getattr(sys, "_base_executable", sys.executable))')
-            if command -v cygpath >/dev/null 2>&1; then
-                PYTHON_BIN=$(cygpath -u "$PYTHON_BIN")
+# Проверяем диапазон версий с помощью PEP 440, включая Python без установленного pip.
+python_matches_project() {
+    "$1" - "$PYTHON_REQUIREMENT" <<'PY'
+import sys
+
+if sys.version_info.major != 3:
+    sys.exit(1)
+if sys.platform == "win32" and sys.maxsize <= 2**32:
+    sys.exit(1)
+if sys.argv[1]:
+    try:
+        from packaging.specifiers import SpecifierSet
+    except ImportError:
+        try:
+            from pip._vendor.packaging.specifiers import SpecifierSet
+        except ImportError:
+            import ensurepip
+            from pathlib import Path
+
+            wheel = next((Path(ensurepip.__file__).parent / "_bundled").glob("pip-*.whl"), None)
+            if wheel is None:
+                sys.exit(2)
+            sys.path.insert(0, str(wheel))
+            from pip._vendor.packaging.specifiers import SpecifierSet
+
+    version = ".".join(map(str, sys.version_info[:3]))
+    if sys.version_info.releaselevel != "final":
+        suffix = {"alpha": "a", "beta": "b", "candidate": "rc"}
+        version += suffix[sys.version_info.releaselevel] + str(sys.version_info.serial)
+    if not SpecifierSet(sys.argv[1]).contains(version):
+        sys.exit(1)
+print(getattr(sys, "_base_executable", sys.executable))
+PY
+}
+
+read_python_requirement() {
+    PYTHON_REQUIREMENT=""
+    if [[ -f pyproject.toml ]]; then
+        PYTHON_REQUIREMENT=$(awk '
+            /^[[:space:]]*\[/ { in_project = ($0 ~ /^[[:space:]]*\[project\][[:space:]]*(#.*)?$/) }
+            in_project && /^[[:space:]]*requires-python[[:space:]]*=/ {
+                if (match($0, /"[^"]*"|\047[^\047]*\047/))
+                    print substr($0, RSTART + 1, RLENGTH - 2)
+                exit
+            }
+        ' pyproject.toml)
+    fi
+    if [[ -z "$PYTHON_REQUIREMENT" && -f .python-version ]]; then
+        local version
+        version=$(awk 'NF && $1 !~ /^#/ { print $1; exit }' .python-version)
+        if [[ "$version" =~ ^3(\.[0-9]+){0,2}$ ]]; then
+            PYTHON_REQUIREMENT="==$version"
+            if [[ ! "$version" =~ ^3\.[0-9]+\.[0-9]+$ ]]; then
+                PYTHON_REQUIREMENT+=".*"
             fi
+        fi
+    fi
+}
+
+select_python() {
+    local candidate resolved discovered listing
+    local -a candidates
+    read_python_requirement
+    log "Требование проекта к Python: ${PYTHON_REQUIREMENT:-Python 3}"
+
+    if [[ -n "${PYTHON_BIN:-}" ]]; then
+        candidates=("$PYTHON_BIN")
+    else
+        candidates=(.venv/Scripts/python.exe .venv/bin/python)
+        if command -v uv >/dev/null 2>&1; then
+            if discovered=$(uv python find --no-python-downloads "${PYTHON_REQUIREMENT:-3}" 2>/dev/null); then
+                candidates+=("${discovered%$'\r'}")
+            fi
+        fi
+        if command -v py >/dev/null 2>&1; then
+            listing=$(py -0p 2>/dev/null || true)
+            while IFS= read -r candidate; do
+                if [[ "$candidate" =~ ([A-Za-z]:[\\/].*\.exe)$ ]]; then
+                    candidates+=("${BASH_REMATCH[1]}")
+                fi
+            done <<< "${listing//$'\r'/}"
+        fi
+        candidates+=(python3 python python.exe)
+    fi
+
+    for candidate in "${candidates[@]}"; do
+        [ -n "$candidate" ] || continue
+        if command -v cygpath >/dev/null 2>&1 && [[ "$candidate" =~ ^[A-Za-z]: ]]; then
+            candidate=$(cygpath -u "$candidate")
+        fi
+        if resolved=$(python_matches_project "$candidate" 2>/dev/null); then
+            resolved="${resolved%$'\r'}"
+            if command -v cygpath >/dev/null 2>&1; then
+                resolved=$(cygpath -u "$resolved")
+            fi
+            PYTHON_BIN="$resolved"
+            log_success "Выбран $("$PYTHON_BIN" --version): $PYTHON_BIN"
             return 0
         fi
     done
-    log_error "Python 3 не найден. Установите python3 (Linux) или Python 3 (Windows)."
+    log_error "Не найден совместимый Python (${PYTHON_REQUIREMENT:-Python 3}, для Windows нужен x64). Установите подходящую версию или укажите её путь через PYTHON_BIN."
+    if command -v py >/dev/null 2>&1; then
+        py -0p >> "$LOG_FILE" 2>&1 || true
+    fi
     exit 1
 }
 
@@ -227,7 +314,7 @@ install_with_uv() {
         uv venv --python "$PYTHON_BIN"
         log_success "Виртуальное окружение создано в $BACKEND_DIR/.venv"
 
-        UV_ARGS=(--group build --group dev)
+        UV_ARGS=(--python "$PYTHON_BIN" --no-python-downloads --group build --group dev)
         [ $USE_OFFLINE -eq 1 ] && UV_ARGS+=(--no-index --find-links="$LOCAL_PACKAGES_DIR")
 
         log "Выполнение: uv sync ${UV_ARGS[*]}"
