@@ -48,7 +48,16 @@ def detect_archive_project(
         cfg.GSM_A_CUR.casefold(),
         cfg.GSM_B_CUR.casefold(),
     }
-    if normalized_signals & veik_signals:
+    is_veik_qp = "dt" in normalized_signals and bool(
+        normalized_signals
+        & {
+            "гит. напряжение",
+            "гит. команда заряда",
+            "нижний пуансон. усилие, н",
+            "верхний пуансон. усилие, н",
+        }
+    )
+    if normalized_signals & veik_signals or is_veik_qp:
         return "ВЭИК"
     rk_signal_count = sum(
         "рк нд" in name or "рк вд" in name or "см рк" in name
@@ -172,6 +181,17 @@ class FileHandler:
         if delimiter_scores[self.model.delimiter] == 0:
             raise ValueError("Не удалось определить разделитель столбцов")
 
+        # В QP запятая отделяет миллисекунды, а не дробную часть измерений.
+        if (
+            self.model.delimiter == ";"
+            and header.split(";", 1)[0].strip().casefold() == "dt"
+            and detect_archive_project(self.model.first_filename, header.split(";"))
+            == "ВЭИК"
+        ):
+            second_row_str = second_row_str.partition(";")[2]
+            self.model.decimal = "," if "," in second_row_str else "."
+            return
+
         self.model.decimal = (
             "."
             if self.model.delimiter == ","
@@ -252,6 +272,8 @@ class SignalManager:
             ),
             None,
         )
+        if time_signal is None and self.model.archive_project == "ВЭИК":
+            time_signal = headers_by_normalized_name.get("dt")
         self.model.time_signal = time_signal
         self.model.is_time = time_signal is not None
         self.model.is_ms = cfg.DEFAULT_MS in self.model.dict_all_signals
@@ -406,6 +428,15 @@ class PlotManager:
         time_signal = self.model.time_signal
         if time_signal is not None and time_signal.strip().casefold() == "timestamp":
             df[time_signal] = unwrap_timestamp_counter(df[time_signal])
+
+        elif (
+            self.model.archive_project == "ВЭИК"
+            and time_signal is not None
+            and time_signal.strip().casefold() == "dt"
+        ):
+            df[time_signal] = pd.to_datetime(
+                df[time_signal], format="%Y-%m-%d %H:%M:%S,%f", errors="coerce"
+            )
 
         # создаем Обобщенное время
         if self.model.is_ms:
@@ -619,7 +650,8 @@ class MainLogic:
         has_available_signals = bool(self.model.dict_all_signals)
         self.ui.action_add_all_signals.setEnabled(has_available_signals)
         self.ui.action_add_all_veik_signals.setEnabled(
-            self.model.has_veik_dual_time and has_available_signals
+            (self.model.has_veik_dual_time or self.model.archive_project == "ВЭИК")
+            and has_available_signals
         )
 
     def _update_qtable(

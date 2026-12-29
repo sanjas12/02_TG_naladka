@@ -238,3 +238,25 @@ def test_plot_manager_unwraps_timestamp_in_log_file(tmp_path) -> None:
     result = manager._load_data(["timestamp", "Driver Current"])
 
     assert result["timestamp"].tolist() == [65518, 65549, 65556]
+
+
+def test_veik_qp_shared_datetime_and_missing_values(tmp_path: Path) -> None:
+    path = tmp_path / "qp_sample.csv"
+    path.write_text(
+        "dt;ГИТ. Напряжение;ГИТ. Команда заряда\n"
+        "2026-12-03 14:22:55,459;0.065;\n"
+        "2026-12-03 14:22:55,562;-1.25;\n",
+        encoding="utf-8",
+    )
+    model = Model(filenames=[str(path)], first_filename=str(path))
+    ui = SimpleNamespace(set_modal_progress=lambda _: None)
+    assert FileHandler(model).analyze_file(str(path))
+    assert SignalManager(model, ui).load_all_signals()
+    assert model.archive_project == "ВЭИК"
+    assert model.time_signal == "dt"
+    assert not model.has_veik_dual_time
+    data = PlotManager(model, ui)._load_data(["ГИТ. Напряжение", "ГИТ. Команда заряда"])
+    assert data["dt"].iloc[0] == pd.Timestamp("2026-12-03 14:22:55.459")
+    assert data["ГИТ. Напряжение"].tolist() == [0.065, -1.25]
+    assert data["ГИТ. Команда заряда"].isna().all()
+    assert detect_archive_project(None, ["dt", "Ток"]) == "Не определён"
